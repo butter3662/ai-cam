@@ -186,6 +186,9 @@ $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').
 $('logout').onclick = async () => { await sb.auth.signOut(); showAuth(); };
 
 async function send(cmd, arg = {}) {
+  // 아직 기기가 안 가져간 이전 명령은 취소하고 새 명령만 남김 (대기열 없음)
+  await sb.from('aicam_cmds').update({ done_at: new Date().toISOString(), result: { note: '취소됨 (새 명령으로 바뀜)' } })
+    .is('done_at', null).is('taken_at', null);
   const { data, error } = await sb.from('aicam_cmds').insert({ cmd, arg }).select('id').single();
   if (error) { $('cmdMsg').textContent = '보내기 실패: ' + error.message; return null; }
   return data.id;
@@ -254,9 +257,12 @@ function renderNets(list) {
     row.className = 'row';
     row.style.cssText = 'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)';
     const s = document.createElement('span'); s.textContent = n;
+    const u = document.createElement('button'); u.className = 'sub'; u.textContent = '연결'; u.style.cssText = 'padding:6px 12px;margin-right:6px';
+    u.onclick = async () => { const id = await send('wifi_use', { ssid: n }); if (id) track(id, $('wmsg'), n + '(으)로 전환 — 인터넷이 안 되면 원래 Wi-Fi로 돌아와요'); };
     const b = document.createElement('button'); b.className = 'sub'; b.textContent = '삭제'; b.style.padding = '6px 12px';
+    const g = document.createElement('span'); g.append(u, b);
     b.onclick = async () => { if (confirm(n + ' 을(를) 기기에서 지울까요?')) { const id = await send('wifi_del', { ssid: n }); if (id) track(id, $('wmsg'), n + ' 삭제'); } };
-    row.append(s, b);
+    row.append(s, g);
     box.appendChild(row);
   });
   if (!list) box.innerHTML = '<span class="mute">기기가 아직 목록을 안 올렸어요</span>';
@@ -277,11 +283,11 @@ function renderRaw(text) {
   } catch (e) {}
 }
 
-const CMD_NAME = { solve: '풀이', replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트', wifi_add: 'Wi-Fi 추가', wifi_del: 'Wi-Fi 삭제' };
+const CMD_NAME = { solve: '풀이', replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트', wifi_add: 'Wi-Fi 추가', wifi_del: 'Wi-Fi 삭제', wifi_use: 'Wi-Fi 전환' };
 function cmdLabel(c) {
   let s = CMD_NAME[c.cmd] || c.cmd;
   if (c.cmd === 'solve' && c.arg?.n) s = c.arg.n + '번 ' + s;
-  if ((c.cmd === 'wifi_add' || c.cmd === 'wifi_del') && c.arg?.ssid) s += ' (' + c.arg.ssid + ')';
+  if ((c.cmd.startsWith('wifi_')) && c.arg?.ssid) s += ' (' + c.arg.ssid + ')';
   return s;
 }
 // 결과 칸 아래 '현재 처리 상태': 기기가 지금 무엇을 하는지 + 최근 명령 3개
@@ -291,14 +297,13 @@ async function renderLive(st, online) {
   let now, busy = false;
   if (!online) now = '기기가 연결돼 있지 않아요 (꺼짐 또는 인터넷 없음)';
   else if (pend.length) {
-    const c = pend[0];
+    const c = pend.find(x => x.taken_at) || pend[pend.length - 1];
     const secs = Math.round((Date.now() - new Date(c.taken_at || c.created_at).getTime()) / 1000);
     busy = true;
     if (c.taken_at) now = cmdLabel(c) + (c.cmd === 'solve' ? ' — 촬영·풀이 중' : ' — 처리 중') + ' (' + secs + '초)';
     else now = cmdLabel(c) + ' — 기기가 가져가길 기다리는 중 (' + secs + '초)';
-    if (pend.length > 1) now += ' · 대기 ' + (pend.length - 1) + '개';
   } else if (st?.busy) { busy = true; now = '풀이 중 (기기 버튼으로 시작)'; }
-  else now = '대기 중 — 명령을 받을 수 있어요';
+  else now = '쉬는 중 — 명령을 받을 수 있어요';
   $('liveNow').innerHTML = (busy ? '<span class="spin"></span>' : '') + esc(now);
   $('liveList').innerHTML = (cmds || []).filter(c => c.done_at).slice(0, 3).map(c =>
     '✓ ' + esc(cmdLabel(c)) + ' — ' + esc(c.result?.note || '완료') + ' · ' + ago(c.done_at)).join('<br>');
@@ -316,7 +321,7 @@ async function refresh() {
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
     renderNets(i.nets || '');
-    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ');
+    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ') + (i.net_note ? '\n' + i.net_note : '');
     // 결과
     const r = st.result;
     if (r && st.result_seq !== lastSeq) {
