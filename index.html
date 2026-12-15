@@ -39,6 +39,12 @@
   .err { color:var(--bad); font-size:14px; }
   .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:15px; }
   .kv b { color:var(--mute); font-weight:500; }
+  .live { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; }
+  .live-h { font-size:13px; color:var(--mute); margin-bottom:6px; }
+  .live-now { font-size:19px; font-weight:600; display:flex; align-items:center; gap:8px; }
+  .live-now .spin { width:14px; height:14px; border:2px solid var(--warn); border-top-color:transparent; border-radius:50%; animation:sp 0.9s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .live-list { margin-top:8px; font-size:14px; color:var(--mute); display:grid; gap:3px; }
 </style>
 </head>
 <body>
@@ -94,6 +100,11 @@
         <div class="row" style="margin-top:12px">
           <button class="sub" data-cmd="replay">LED로 다시 보기</button>
           <button class="sub" data-cmd="photo">사진만 찍기</button>
+        </div>
+        <div id="live" class="live">
+          <div class="live-h">현재 처리 상태</div>
+          <div id="liveNow" class="live-now">확인 중…</div>
+          <div id="liveList" class="live-list"></div>
         </div>
       </div>
       <div class="card">
@@ -266,6 +277,33 @@ function renderRaw(text) {
   } catch (e) {}
 }
 
+const CMD_NAME = { solve: '풀이', replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트', wifi_add: 'Wi-Fi 추가', wifi_del: 'Wi-Fi 삭제' };
+function cmdLabel(c) {
+  let s = CMD_NAME[c.cmd] || c.cmd;
+  if (c.cmd === 'solve' && c.arg?.n) s = c.arg.n + '번 ' + s;
+  if ((c.cmd === 'wifi_add' || c.cmd === 'wifi_del') && c.arg?.ssid) s += ' (' + c.arg.ssid + ')';
+  return s;
+}
+// 결과 칸 아래 '현재 처리 상태': 기기가 지금 무엇을 하는지 + 최근 명령 3개
+async function renderLive(st, online) {
+  const { data: cmds } = await sb.from('aicam_cmds').select('id,cmd,arg,created_at,taken_at,done_at,result').order('id', { ascending: false }).limit(4);
+  const pend = (cmds || []).filter(c => !c.done_at).sort((a, b) => a.id - b.id);
+  let now, busy = false;
+  if (!online) now = '기기가 연결돼 있지 않아요 (꺼짐 또는 인터넷 없음)';
+  else if (pend.length) {
+    const c = pend[0];
+    const secs = Math.round((Date.now() - new Date(c.taken_at || c.created_at).getTime()) / 1000);
+    busy = true;
+    if (c.taken_at) now = cmdLabel(c) + (c.cmd === 'solve' ? ' — 촬영·풀이 중' : ' — 처리 중') + ' (' + secs + '초)';
+    else now = cmdLabel(c) + ' — 기기가 가져가길 기다리는 중 (' + secs + '초)';
+    if (pend.length > 1) now += ' · 대기 ' + (pend.length - 1) + '개';
+  } else if (st?.busy) { busy = true; now = '풀이 중 (기기 버튼으로 시작)'; }
+  else now = '대기 중 — 명령을 받을 수 있어요';
+  $('liveNow').innerHTML = (busy ? '<span class="spin"></span>' : '') + esc(now);
+  $('liveList').innerHTML = (cmds || []).filter(c => c.done_at).slice(0, 3).map(c =>
+    '✓ ' + esc(cmdLabel(c)) + ' — ' + esc(c.result?.note || '완료') + ' · ' + ago(c.done_at)).join('<br>');
+}
+
 async function refresh() {
   const { data: st } = await sb.from('aicam_state').select('*').maybeSingle();
   // 기기 상태
@@ -305,6 +343,7 @@ async function refresh() {
   } else {
     $('online').textContent = '기기가 아직 연결된 적이 없어요';
   }
+  renderLive(st, st && (Date.now() - new Date(st.updated_at).getTime()) / 1000 < 75);
   // 보낸 풀이 진행 상황
   if (activeCmd) {
     const { data: c } = await sb.from('aicam_cmds').select('taken_at,done_at,result').eq('id', activeCmd.id).maybeSingle();
