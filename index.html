@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#111317">
+<title>AI CAM</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+  :root { --bg:#111317; --card:#1b1e24; --line:#2a2f37; --text:#e9ecf1; --mute:#8b93a1; --accent:#4f8cff; --ok:#3ecf8e; --bad:#ff6b6b; --warn:#f5b942; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; padding:max(16px, env(safe-area-inset-top)) 16px 40px; }
+  main { max-width:900px; margin:0 auto; display:grid; gap:14px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  h1 { font-size:22px; margin:0; letter-spacing:.5px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .mute { color:var(--mute); font-size:14px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; background:var(--mute); margin-right:6px; }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  input { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:20px; }
+  input[type=number] { width:130px; text-align:center; font-size:28px; font-weight:600; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:12px; padding:12px 18px; font-size:18px; font-weight:600; cursor:pointer; }
+  button.sub { background:#2b313b; color:var(--text); font-weight:500; font-size:16px; }
+  button:disabled { opacity:.45; }
+  .answer { font-size:64px; font-weight:800; line-height:1.1; margin:4px 0; }
+  .answer.bad { font-size:24px; color:var(--bad); font-weight:600; }
+  .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .step { font-size:14px; padding:4px 10px; border-radius:999px; background:#262b33; color:var(--mute); }
+  .step.done { background:#1f3b2e; color:var(--ok); }
+  .step.now { background:#3a3218; color:var(--warn); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:700px) { .grid2 { grid-template-columns:1fr; } }
+  img.photo { width:100%; border-radius:12px; display:block; background:#0b0c0f; }
+  .raw { white-space:pre-wrap; word-break:break-word; font-size:16px; line-height:1.65; max-height:70vh; overflow:auto; }
+  .hidden { display:none !important; }
+  .err { color:var(--bad); font-size:14px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:15px; }
+  .kv b { color:var(--mute); font-weight:500; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>AI CAM</h1>
+    <div class="row"><span id="who" class="mute"></span><button id="logout" class="sub hidden">로그아웃</button></div>
+  </header>
+
+  <!-- 로그인 -->
+  <section id="login" class="card hidden">
+    <p style="margin-top:0">기기에 로그인한 것과 같은 계정(MAGI)으로 로그인해요.</p>
+    <div class="row">
+      <input id="email" type="email" placeholder="이메일" autocomplete="username" style="flex:1;min-width:220px;font-size:17px">
+      <input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password" style="flex:1;min-width:180px;font-size:17px">
+      <button id="loginBtn">로그인</button>
+    </div>
+    <p id="loginErr" class="err"></p>
+  </section>
+
+  <div id="app" class="hidden" style="display:grid;gap:14px">
+    <!-- 기기 상태 -->
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><span id="dot" class="dot"></span><b id="online">확인 중…</b> <span id="seen" class="mute"></span></div>
+        <div id="batt" style="font-weight:600"></div>
+      </div>
+      <div id="devinfo" class="mute" style="margin-top:6px"></div>
+    </section>
+
+    <!-- 풀기 -->
+    <section class="card">
+      <div class="row">
+        <input id="num" type="number" inputmode="numeric" min="1" max="999" placeholder="번호">
+        <button id="solveBtn" style="font-size:22px;padding:14px 26px">풀기</button>
+        <span class="mute">문제지를 25~30cm 위에서 비춘 채로</span>
+      </div>
+      <div id="steps" class="steps hidden">
+        <span class="step" data-k="sent">보냄</span>
+        <span class="step" data-k="taken">기기가 받음</span>
+        <span class="step" data-k="solving">촬영·풀이 중</span>
+        <span class="step" data-k="done">완료</span>
+      </div>
+      <p id="cmdMsg" class="mute" style="margin-bottom:0"></p>
+    </section>
+
+    <!-- 결과 -->
+    <section class="grid2">
+      <div class="card">
+        <div class="mute" id="resTitle">아직 결과가 없어요</div>
+        <div id="answer" class="answer"></div>
+        <div id="resMeta" class="mute"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="sub" data-cmd="replay">LED로 다시 보기</button>
+          <button class="sub" data-cmd="photo">사진만 찍기</button>
+        </div>
+      </div>
+      <div class="card">
+        <img id="photo" class="photo hidden" alt="마지막 사진">
+        <div id="noPhoto" class="mute">사진이 여기에 나와요</div>
+        <div id="photoAt" class="mute" style="margin-top:6px"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>AI 풀이</b>
+        <button id="rawToggle" class="sub">펼치기</button>
+      </div>
+      <div id="raw" class="raw hidden" style="margin-top:10px"></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <span class="mute">기기 펌웨어 업데이트 (인터넷으로 받음)</span>
+        <button class="sub" data-cmd="update">업데이트</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+// 기기와 같은 Supabase 프로젝트 (공개용 키 — 표는 행 단위 보안으로 본인 것만 보임)
+const SB_URL = 'https://ictjkqbbcaigdvlysdaw.supabase.co';
+const SB_KEY = 'sb_publishable_C7jZEKJn_nF2Y3Ngq5f80Q_RA5Wrfux';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = id => document.getElementById(id);
+
+let user = null, lastSeq = null, lastPhotoKey = '', activeCmd = null, timer = null;
+
+function ago(iso) {
+  if (!iso) return '';
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return s + '초 전';
+  if (s < 3600) return Math.round(s / 60) + '분 전';
+  if (s < 86400) return Math.round(s / 3600) + '시간 전';
+  return Math.round(s / 86400) + '일 전';
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function showAuth() {
+  const { data } = await sb.auth.getSession();
+  user = data.session?.user || null;
+  $('login').classList.toggle('hidden', !!user);
+  $('app').classList.toggle('hidden', !user);
+  $('logout').classList.toggle('hidden', !user);
+  $('who').textContent = user ? user.email : '';
+  clearInterval(timer);
+  if (user) { refresh(); timer = setInterval(refresh, 2000); }
+}
+
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pw').value });
+  if (error) $('loginErr').textContent = '로그인 실패: ' + error.message;
+  showAuth();
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logout').onclick = async () => { await sb.auth.signOut(); showAuth(); };
+
+async function send(cmd, arg = {}) {
+  const { data, error } = await sb.from('aicam_cmds').insert({ cmd, arg }).select('id').single();
+  if (error) { $('cmdMsg').textContent = '보내기 실패: ' + error.message; return null; }
+  return data.id;
+}
+
+$('solveBtn').onclick = async () => {
+  const n = parseInt($('num').value, 10);
+  if (!(n >= 1 && n <= 999)) { $('cmdMsg').textContent = '번호를 1~999로 넣어 주세요'; return; }
+  $('solveBtn').disabled = true;
+  const id = await send('solve', { n });
+  $('solveBtn').disabled = false;
+  if (!id) return;
+  activeCmd = { id, n, at: Date.now() };
+  $('cmdMsg').textContent = n + '번 풀이를 보냈어요. 기기가 몇 초 안에 가져가요.';
+  setSteps('sent');
+};
+$('num').addEventListener('keydown', e => { if (e.key === 'Enter') $('solveBtn').click(); });
+
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = async () => {
+  b.disabled = true;
+  const id = await send(b.dataset.cmd);
+  b.disabled = false;
+  if (id) $('cmdMsg').textContent = ({ replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트' })[b.dataset.cmd] + '를 보냈어요.';
+});
+
+function setSteps(k) {
+  const order = ['sent', 'taken', 'solving', 'done'];
+  const i = order.indexOf(k);
+  $('steps').classList.remove('hidden');
+  document.querySelectorAll('.step').forEach(s => {
+    const j = order.indexOf(s.dataset.k);
+    s.className = 'step' + (j < i || k === 'done' ? ' done' : j === i ? ' now' : '');
+  });
+}
+
+$('rawToggle').onclick = () => {
+  const h = $('raw').classList.toggle('hidden');
+  $('rawToggle').textContent = h ? '펼치기' : '접기';
+};
+
+function renderRaw(text) {
+  const el = $('raw');
+  el.textContent = text || '';
+  try {
+    renderMathInElement(el, { delimiters: [
+      { left: '$$', right: '$$', display: true }, { left: '\\[', right: '\\]', display: true },
+      { left: '$', right: '$', display: false }, { left: '\\(', right: '\\)', display: false } ], throwOnError: false });
+  } catch (e) {}
+}
+
+async function refresh() {
+  const { data: st } = await sb.from('aicam_state').select('*').maybeSingle();
+  // 기기 상태
+  if (st) {
+    const age = (Date.now() - new Date(st.updated_at).getTime()) / 1000;
+    const on = age < 75;
+    $('dot').className = 'dot' + (on ? ' on' : '');
+    $('online').textContent = on ? (st.busy ? '풀이 중' : '연결됨') : '연결 안 됨';
+    $('seen').textContent = '· ' + ago(st.updated_at);
+    const i = st.info || {};
+    $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
+    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ');
+    // 결과
+    const r = st.result;
+    if (r && st.result_seq !== lastSeq) {
+      lastSeq = st.result_seq;
+      $('resTitle').textContent = r.num + '번 ' + (r.ok ? '정답' : '실패');
+      $('answer').textContent = r.ok ? r.answer : (r.err || '실패');
+      $('answer').className = 'answer' + (r.ok ? '' : ' bad');
+      $('resMeta').textContent = [r.model, r.ms && ((r.ms / 1000).toFixed(1) + '초'), r.at && ago(r.at)].filter(Boolean).join(' · ');
+      renderRaw(r.raw);
+    }
+    // 사진 (결과 사진 또는 '사진만 찍기')
+    const photoKey = (r && r.photo ? r.at : '') + '|' + (i.photo_at || '');
+    if (photoKey !== lastPhotoKey && ((r && r.photo) || i.photo_at)) {
+      lastPhotoKey = photoKey;
+      const { data: u } = await sb.storage.from('aicam').createSignedUrl(user.id + '/last.jpg', 600);
+      if (u?.signedUrl) {
+        $('photo').src = u.signedUrl + '&t=' + Date.now();
+        $('photo').classList.remove('hidden');
+        $('noPhoto').classList.add('hidden');
+        const latest = [r?.at, i.photo_at].filter(Boolean).sort().pop();
+        $('photoAt').textContent = latest ? '찍은 때: ' + new Date(latest).toLocaleString('ko-KR') : '';
+      }
+    }
+  } else {
+    $('online').textContent = '기기가 아직 연결된 적이 없어요';
+  }
+  // 보낸 풀이 진행 상황
+  if (activeCmd) {
+    const { data: c } = await sb.from('aicam_cmds').select('taken_at,done_at,result').eq('id', activeCmd.id).maybeSingle();
+    if (c?.done_at) {
+      setSteps('done');
+      $('cmdMsg').textContent = activeCmd.n + '번: ' + (c.result?.note || '완료');
+      activeCmd = null;
+    } else if (c?.taken_at) {
+      setSteps(st?.busy ? 'solving' : 'taken');
+    } else if (Date.now() - activeCmd.at > 20000) {
+      $('cmdMsg').textContent = '기기가 아직 안 가져갔어요. 기기가 켜져 있고 인터넷에 연결됐는지 확인해 주세요.';
+    }
+  }
+}
+
+sb.auth.onAuthStateChange(() => {});
+showAuth();
+</script>
+</body>
+</html>
