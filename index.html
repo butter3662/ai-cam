@@ -119,6 +119,7 @@
         <input id="wpw" type="password" placeholder="비밀번호" style="flex:1;min-width:140px;font-size:17px">
         <button id="wadd" class="sub">추가</button>
       </div>
+      <p id="wmsg" style="margin:8px 0 0;font-weight:600"></p>
       <p class="mute" style="margin-bottom:0">비밀번호는 기기에 저장된 뒤 서버 기록에서 지워져요.</p>
     </section>
 
@@ -196,8 +197,21 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = async () => {
   b.disabled = true;
   const id = await send(b.dataset.cmd);
   b.disabled = false;
-  if (id) $('cmdMsg').textContent = ({ replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트' })[b.dataset.cmd] + '를 보냈어요.';
+  if (id) track(id, $('cmdMsg'), ({ replay: 'LED 다시 보기', photo: '사진 찍기', update: '업데이트' })[b.dataset.cmd]);
 });
+
+// 보낸 명령이 끝날 때까지 결과를 el에 표시
+async function track(id, el, label) {
+  el.textContent = label + ' — 기기에 보냄, 기다리는 중…';
+  const t0 = Date.now();
+  while (Date.now() - t0 < 60000) {
+    await new Promise(r => setTimeout(r, 1500));
+    const { data: c } = await sb.from('aicam_cmds').select('taken_at,done_at,result').eq('id', id).maybeSingle();
+    if (c?.done_at) { el.textContent = '✓ ' + (c.result?.note || '완료'); return; }
+    if (c?.taken_at) el.textContent = label + ' — 기기가 받아서 처리 중…';
+  }
+  el.textContent = label + ' — 기기가 아직 안 가져갔어요. 기기가 켜져 있고 인터넷에 연결됐는지 확인해 주세요.';
+}
 
 function setSteps(k) {
   const order = ['sent', 'taken', 'solving', 'done'];
@@ -212,8 +226,11 @@ function setSteps(k) {
 $('wadd').onclick = async () => {
   const ssid = $('wsid').value.trim();
   if (!ssid) { $('cmdMsg').textContent = 'Wi-Fi 이름을 넣어 주세요'; return; }
+  $('wadd').disabled = true;
   const id = await send('wifi_add', { ssid, pass: $('wpw').value });
-  if (id) { $('cmdMsg').textContent = ssid + ' 추가를 보냈어요.'; $('wsid').value = ''; $('wpw').value = ''; }
+  $('wadd').disabled = false;
+  if (id) { $('wsid').value = ''; $('wpw').value = ''; lastNets = null; track(id, $('wmsg'), ssid + ' 추가'); }
+  else $('wmsg').textContent = '보내기 실패 — ' + $('cmdMsg').textContent;
 };
 let lastNets = null;
 function renderNets(list) {
@@ -227,7 +244,7 @@ function renderNets(list) {
     row.style.cssText = 'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)';
     const s = document.createElement('span'); s.textContent = n;
     const b = document.createElement('button'); b.className = 'sub'; b.textContent = '삭제'; b.style.padding = '6px 12px';
-    b.onclick = async () => { if (confirm(n + ' 을(를) 기기에서 지울까요?')) { await send('wifi_del', { ssid: n }); $('cmdMsg').textContent = n + ' 삭제를 보냈어요.'; } };
+    b.onclick = async () => { if (confirm(n + ' 을(를) 기기에서 지울까요?')) { const id = await send('wifi_del', { ssid: n }); if (id) track(id, $('wmsg'), n + ' 삭제'); } };
     row.append(s, b);
     box.appendChild(row);
   });
