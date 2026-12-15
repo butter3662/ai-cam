@@ -112,8 +112,19 @@
     </section>
 
     <section class="card">
+      <b>기기 Wi-Fi</b> <span class="mute">(최대 4개 · 아이폰 핫스팟은 '호환성 최대화' 켜기)</span>
+      <div id="nets" style="margin:8px 0"></div>
+      <div class="row">
+        <input id="wsid" placeholder="Wi-Fi 이름" style="flex:1;min-width:160px;font-size:17px">
+        <input id="wpw" type="password" placeholder="비밀번호" style="flex:1;min-width:140px;font-size:17px">
+        <button id="wadd" class="sub">추가</button>
+      </div>
+      <p class="mute" style="margin-bottom:0">비밀번호는 기기에 저장된 뒤 서버 기록에서 지워져요.</p>
+    </section>
+
+    <section class="card">
       <div class="row" style="justify-content:space-between">
-        <span class="mute">기기 펌웨어 업데이트 (인터넷으로 받음)</span>
+        <span class="mute">기기 펌웨어 업데이트 (인터넷으로 받음 · 기기를 껐다 켜도 자동으로 확인)</span>
         <button class="sub" data-cmd="update">업데이트</button>
       </div>
     </section>
@@ -198,6 +209,31 @@ function setSteps(k) {
   });
 }
 
+$('wadd').onclick = async () => {
+  const ssid = $('wsid').value.trim();
+  if (!ssid) { $('cmdMsg').textContent = 'Wi-Fi 이름을 넣어 주세요'; return; }
+  const id = await send('wifi_add', { ssid, pass: $('wpw').value });
+  if (id) { $('cmdMsg').textContent = ssid + ' 추가를 보냈어요.'; $('wsid').value = ''; $('wpw').value = ''; }
+};
+let lastNets = null;
+function renderNets(list) {
+  if (list === lastNets) return;
+  lastNets = list;
+  const box = $('nets');
+  box.innerHTML = '';
+  (list ? list.split(', ') : []).forEach(n => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.cssText = 'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)';
+    const s = document.createElement('span'); s.textContent = n;
+    const b = document.createElement('button'); b.className = 'sub'; b.textContent = '삭제'; b.style.padding = '6px 12px';
+    b.onclick = async () => { if (confirm(n + ' 을(를) 기기에서 지울까요?')) { await send('wifi_del', { ssid: n }); $('cmdMsg').textContent = n + ' 삭제를 보냈어요.'; } };
+    row.append(s, b);
+    box.appendChild(row);
+  });
+  if (!list) box.innerHTML = '<span class="mute">기기가 아직 목록을 안 올렸어요</span>';
+}
+
 $('rawToggle').onclick = () => {
   const h = $('raw').classList.toggle('hidden');
   $('rawToggle').textContent = h ? '펼치기' : '접기';
@@ -224,6 +260,7 @@ async function refresh() {
     $('seen').textContent = '· ' + ago(st.updated_at);
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
+    renderNets(i.nets || '');
     $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ');
     // 결과
     const r = st.result;
