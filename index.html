@@ -312,7 +312,7 @@ async function refresh() {
     const on = age < 75;
     $('dot').className = 'dot' + (on ? ' on' : '');
     $('online').textContent = on ? (st.busy ? '풀이 중' : '연결됨') : '연결 안 됨';
-    $('seen').textContent = '· ' + ago(st.updated_at);
+    $('seen').textContent = '· 마지막 신호 ' + ago(st.updated_at) + ' (30초마다 옴)';
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
     renderNets(i.nets || '');
