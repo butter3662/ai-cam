@@ -304,11 +304,15 @@ async function renderLive(st, online) {
     else now = cmdLabel(c) + ' — 기기가 가져가길 기다리는 중 (' + secs + '초)';
   } else if (st?.busy) { busy = true; now = '풀이 중 (기기 버튼으로 시작)'; }
   else now = '쉬는 중 — 명령을 받을 수 있어요';
+  // '사진만 찍기'가 끝나면 사진을 새로 불러옴 (기기가 상태를 따로 안 올려서 요청을 아낌)
+  const ph = (cmds || []).find(c => c.cmd === 'photo' && c.done_at && (c.result?.note || '').startsWith('사진 올림'));
+  if (ph) photoDoneAt = ph.done_at;
   $('liveNow').innerHTML = (busy ? '<span class="spin"></span>' : '') + esc(now);
   $('liveList').innerHTML = (cmds || []).filter(c => c.done_at).slice(0, 3).map(c =>
     '✓ ' + esc(cmdLabel(c)) + ' — ' + esc(c.result?.note || '완료') + ' · ' + ago(c.done_at)).join('<br>');
 }
 
+let photoDoneAt = '';
 async function refresh() {
   const { data: st } = await sb.from('aicam_state').select('*').maybeSingle();
   // 기기 상태
@@ -322,7 +326,7 @@ async function refresh() {
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
     renderNets(i.nets || '');
-    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ') + (i.net_note ? '\n' + i.net_note : '');
+    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ') + (i.net_note ? '\n' + i.net_note : '') + (i.net ? '\n' + i.net : '');
     // 결과
     const r = st.result;
     if (r && st.result_seq !== lastSeq) {
@@ -334,15 +338,15 @@ async function refresh() {
       renderRaw(r.raw);
     }
     // 사진 (결과 사진 또는 '사진만 찍기')
-    const photoKey = (r && r.photo ? r.at : '') + '|' + (i.photo_at || '');
-    if (photoKey !== lastPhotoKey && ((r && r.photo) || i.photo_at)) {
+    const photoKey = (r && r.photo ? r.at : '') + '|' + (i.photo_at || '') + '|' + photoDoneAt;
+    if (photoKey !== lastPhotoKey && ((r && r.photo) || i.photo_at || photoDoneAt)) {
       lastPhotoKey = photoKey;
       const { data: u } = await sb.storage.from('aicam').createSignedUrl(user.id + '/last.jpg', 600);
       if (u?.signedUrl) {
         $('photo').src = u.signedUrl + '&t=' + Date.now();
         $('photo').classList.remove('hidden');
         $('noPhoto').classList.add('hidden');
-        const latest = [r?.at, i.photo_at].filter(Boolean).sort().pop();
+        const latest = [r?.photo ? r.at : '', i.photo_at, photoDoneAt].filter(Boolean).sort().pop();
         $('photoAt').textContent = latest ? '찍은 때: ' + new Date(latest).toLocaleString('ko-KR') : '';
       }
     }
