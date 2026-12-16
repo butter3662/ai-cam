@@ -326,7 +326,7 @@ async function refresh() {
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
     renderNets(i.nets || '');
-    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ') + (i.net_note ? '\n' + i.net_note : '') + (i.net ? '\n' + i.net : '');
+    $('devinfo').textContent = [i.fw && ('펌웨어 ' + i.fw), i.wifi && ('Wi-Fi ' + i.wifi), i.rssi && (i.rssi + 'dBm')].filter(Boolean).join(' · ') + (i.net_note ? '\n' + i.net_note : '') + (i.net ? '\n' + i.net : '') + (i.cam ? '\n카메라: ' + i.cam : '');
     // 결과
     const r = st.result;
     if (r && st.result_seq !== lastSeq) {
