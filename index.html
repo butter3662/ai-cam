@@ -314,10 +314,11 @@ async function refresh() {
   // 기기 상태
   if (st) {
     const age = (Date.now() - new Date(st.updated_at).getTime()) / 1000;
-    const on = age < 75;
+    // 풀이 중에는 기기가 AI 답을 기다리느라 신호(30초마다)를 못 보냄 → 최대 5분까지는 연결된 걸로 봄
+    const on = age < 75 || (st.busy && age < 300);
     $('dot').className = 'dot' + (on ? ' on' : '');
-    $('online').textContent = on ? (st.busy ? '풀이 중' : '연결됨') : '연결 안 됨';
-    $('seen').textContent = '· 마지막 신호 ' + ago(st.updated_at) + ' (30초마다 옴)';
+    $('online').textContent = on ? (st.busy ? '풀이 중 (AI 답 기다리는 중)' : '연결됨') : '연결 안 됨';
+    $('seen').textContent = st.busy ? '· 풀이 시작 ' + ago(st.updated_at) : '· 마지막 신호 ' + ago(st.updated_at) + ' (30초마다 옴)';
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
     renderNets(i.nets || '');
