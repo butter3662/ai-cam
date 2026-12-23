@@ -97,6 +97,7 @@
         <div class="mute" id="resTitle">아직 결과가 없어요</div>
         <div id="answer" class="answer"></div>
         <div id="resMeta" class="mute"></div>
+        <div id="gradeBox" class="hidden" style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px"></div>
         <div class="row" style="margin-top:12px">
           <button class="sub" data-cmd="replay">LED로 다시 보기</button>
           <button class="sub" data-cmd="photo">사진만 찍기</button>
@@ -319,9 +320,9 @@ async function refresh() {
   if (st) {
     const age = (Date.now() - new Date(st.updated_at).getTime()) / 1000;
     // 풀이 중에는 기기가 AI 답을 기다리느라 신호(30초마다)를 못 보냄 → 최대 5분까지는 연결된 걸로 봄
-    const on = age < 75 || (st.busy && age < 300);
+    const on = age < 75 || (st.busy && age < (String(st.busy).startsWith('답 입력') ? 1800 : 300));
     $('dot').className = 'dot' + (on ? ' on' : '');
-    $('online').textContent = on ? (st.busy ? '풀이 중 (AI 답 기다리는 중)' : '연결됨') : '연결 안 됨';
+    $('online').textContent = on ? (st.busy ? (st.busy === 'solving' ? '풀이 중 (AI 답 기다리는 중)' : st.busy) : '연결됨') : '연결 안 됨';
     $('seen').textContent = st.busy ? '· 풀이 시작 ' + ago(st.updated_at) : '· 마지막 신호 ' + ago(st.updated_at) + ' (30초마다 옴)';
     const i = st.info || {};
     $('batt').textContent = i.battery != null ? (i.charging ? '⚡ ' : '') + i.battery + '%' : '';
@@ -331,9 +332,26 @@ async function refresh() {
     const r = st.result;
     if (r && st.result_seq !== lastSeq) {
       lastSeq = st.result_seq;
+      $('gradeBox').classList.add('hidden');
+      if (r.type === 'grade') {
+        $('resTitle').textContent = '채점 결과' + (r.wrong ? ' · 틀린 번호 ' + r.wrong : ' · 다 맞음');
+        $('answer').textContent = r.score;
+        $('answer').className = 'answer';
+        const g = $('gradeBox');
+        g.innerHTML = (r.rows || []).map(x => '<div style="padding:6px;border-radius:8px;text-align:center;background:' + (x.ok ? 'rgba(80,200,120,.18)' : 'rgba(240,80,80,.22)') + '">'
+          + '<b>' + esc(x.n) + '</b><br><span class="mute">' + (x.ok ? '○' : esc(x.a || '—') + '→' + esc(x.k)) + '</span></div>').join('');
+        g.classList.remove('hidden');
+      } else if (r.type === 'key') {
+        $('resTitle').textContent = '빠른정답표 ' + (r.ok ? r.n + '문항 저장 — 기기에서 내 답 입력 중' : '읽기 실패');
+        $('answer').textContent = r.ok ? r.key : (r.err || '실패');
+        $('answer').className = 'answer' + (r.ok ? '' : ' bad');
+        $('answer').style.fontSize = r.ok ? '18px' : '';
+      } else {
+      $('answer').style.fontSize = '';
       $('resTitle').textContent = r.num + '번 ' + (r.ok ? '정답' : '실패');
       $('answer').textContent = r.ok ? r.answer : (r.err || '실패');
       $('answer').className = 'answer' + (r.ok ? '' : ' bad');
+      }
       $('resMeta').textContent = [r.model, r.ms && ((r.ms / 1000).toFixed(1) + '초'), r.at && ago(r.at)].filter(Boolean).join(' · ');
       renderRaw(r.raw);
     }
